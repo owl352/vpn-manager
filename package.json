@@ -1,0 +1,43 @@
+{
+  "name": "manager",
+  "version": "1.0.0",
+  "private": true,
+  "main": "dist/index.js",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node src/index.ts",
+    "recover": "node src/recover.ts",
+    "refunds": "node src/refundReview.ts",
+    "build": "rm -rf dist && tsc",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "test:integration": "POSTGRES_DB=manager_test node --test --test-concurrency=1 test/integration/*.test.ts",
+    "deploy:contract": "node src/contracts/deploy.ts",
+    "update:contract": "node src/contracts/update.ts",
+    "reprice": "node src/contracts/reprice.ts",
+    "contracts": "node src/contracts/cli.ts"
+  },
+  "dependencies": {
+    "@inquirer/prompts": "^8.7.5",
+    "@scure/base": "^2.5.1",
+    "commander": "^15.1.0",
+    "dash-platform-sdk": "1.7.0",
+    "dash-platform-shielded": "^0.0.4",
+    "dotenv": "^18.0.9",
+    "fastify": "^5.12.10",
+    "knex": "^3.3.0",
+    "pg": "^8.23.1",
+    "pshenmic-dpp": "2.1.1",
+    "simple-remnawave-client": "0.1.1"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "ts-node": "^10.9.2",
+    "typescript": "^7.0.2"
+  }
+}

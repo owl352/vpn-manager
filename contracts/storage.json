@@ -1,0 +1,227 @@
+{
+  "config": {
+    "canBeDeleted": false,
+    "readonly": false,
+    "keepsHistory": false,
+    "documentsKeepHistoryContractDefault": false,
+    "documentsMutableContractDefault": true,
+    "documentsCanBeDeletedContractDefault": true,
+    "requiresIdentityEncryptionBoundedKey": 0,
+    "requiresIdentityDecryptionBoundedKey": 0,
+    "sizedIntegerTypes": true
+  },
+  "documentSchemas": {
+    "trialWeek": {
+      "type": "object",
+      "documentsMutable": false,
+      "canBeDeleted": false,
+      "indices": [
+        {
+          "name": "created",
+          "properties": [
+            {
+              "$createdAt": "asc"
+            },
+            {
+              "$ownerId": "asc"
+            }
+          ]
+        }
+      ],
+      "requiresIdentityEncryptionBoundedKey": 1,
+      "requiresIdentityDecryptionBoundedKey": 1,
+      "actionFees": {
+        "pricing": "fixed",
+        "create": {
+          "owner": 250000
+        }
+      },
+      "properties": {
+        "encryptedSalt": {
+          "type": "array",
+          "byteArray": true,
+          "minItems": 60,
+          "maxItems": 256,
+          "position": 0
+        },
+        "clientKeyId": {
+          "type": "integer",
+          "minimum": 0,
+          "position": 1
+        },
+        "ownerKeyId": {
+          "type": "integer",
+          "minimum": 0,
+          "position": 2
+        }
+      },
+      "required": [
+        "encryptedSalt",
+        "clientKeyId",
+        "ownerKeyId",
+        "$createdAt",
+        "$updatedAt"
+      ],
+      "additionalProperties": false
+    },
+    "month1": {
+      "type": "object",
+      "documentsMutable": false,
+      "canBeDeleted": false,
+      "indices": [
+        {
+          "name": "created",
+          "properties": [
+            {
+              "$createdAt": "asc"
+            },
+            {
+              "$ownerId": "asc"
+            }
+          ]
+        }
+      ],
+      "requiresIdentityEncryptionBoundedKey": 1,
+      "requiresIdentityDecryptionBoundedKey": 1,
+      "actionFees": {
+        "pricing": "fixed",
+        "create": {
+          "owner": 1000000
+        }
+      },
+      "properties": {
+        "encryptedSalt": {
+          "type": "array",
+          "byteArray": true,
+          "minItems": 60,
+          "maxItems": 256,
+          "position": 0
+        },
+        "clientKeyId": {
+          "type": "integer",
+          "minimum": 0,
+          "position": 1
+        },
+        "ownerKeyId": {
+          "type": "integer",
+          "minimum": 0,
+          "position": 2
+        }
+      },
+      "required": [
+        "encryptedSalt",
+        "clientKeyId",
+        "ownerKeyId",
+        "$createdAt",
+        "$updatedAt"
+      ],
+      "additionalProperties": false
+    },
+    "month2": {
+      "type": "object",
+      "documentsMutable": false,
+      "canBeDeleted": false,
+      "indices": [
+        {
+          "name": "created",
+          "properties": [
+            {
+              "$createdAt": "asc"
+            },
+            {
+              "$ownerId": "asc"
+            }
+          ]
+        }
+      ],
+      "requiresIdentityEncryptionBoundedKey": 1,
+      "requiresIdentityDecryptionBoundedKey": 1,
+      "actionFees": {
+        "pricing": "fixed",
+        "create": {
+          "owner": 2000000
+        }
+      },
+      "properties": {
+        "encryptedSalt": {
+          "type": "array",
+          "byteArray": true,
+          "minItems": 60,
+          "maxItems": 256,
+          "position": 0
+        },
+        "clientKeyId": {
+          "type": "integer",
+          "minimum": 0,
+          "position": 1
+        },
+        "ownerKeyId": {
+          "type": "integer",
+          "minimum": 0,
+          "position": 2
+        }
+      },
+      "required": [
+        "encryptedSalt",
+        "clientKeyId",
+        "ownerKeyId",
+        "$createdAt",
+        "$updatedAt"
+      ],
+      "additionalProperties": false
+    },
+    "month3": {
+      "type": "object",
+      "documentsMutable": false,
+      "canBeDeleted": false,
+      "indices": [
+        {
+          "name": "created",
+          "properties": [
+            {
+              "$createdAt": "asc"
+            },
+            {
+              "$ownerId": "asc"
+            }
+          ]
+        }
+      ],
+      "requiresIdentityEncryptionBoundedKey": 1,
+      "requiresIdentityDecryptionBoundedKey": 1,
+      "actionFees": {
+        "pricing": "fixed",
+        "create": {
+          "owner": 3000000
+        }
+      },
+      "properties": {
+        "encryptedSalt": {
+          "type": "array",
+          "byteArray": true,
+          "minItems": 60,
+          "maxItems": 256,
+          "position": 0
+        },
+        "clientKeyId": {
+          "type": "integer",
+          "minimum": 0,
+          "position": 1
+        },
+        "ownerKeyId": {
+          "type": "integer",
+          "minimum": 0,
+          "position": 2
+        }
+      },
+      "required": [
+        "encryptedSalt",
+        "clientKeyId",
+        "ownerKeyId",
+        "$createdAt",
+        "$updatedAt"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
