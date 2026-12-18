@@ -2,9 +2,8 @@ import { DashPlatformSDK } from 'dash-platform-sdk';
 import type { Knex } from 'knex';
 import { RemnawaveClient } from 'simple-remnawave-client';
 import { fileURLToPath } from 'node:url';
-import { DASH_CREATED_AT_FIELD, LEGACY_STATE_FILE, PLANS } from './constants.ts';
+import { DASH_CREATED_AT_FIELD, PLANS } from './constants.ts';
 import type { ManagerConfig } from './types.ts';
-import CursorsDAO from './dao/CursorsDAO.ts';
 import DocumentIndexDAO from './dao/DocumentIndexDAO.ts';
 import DocumentsDAO from './dao/DocumentsDAO.ts';
 import IdentitiesDAO from './dao/IdentitiesDAO.ts';
@@ -12,7 +11,6 @@ import RecoveryDAO, { assertFreshInstance } from './dao/RecoveryDAO.ts';
 import RefundJournal from './dao/RefundJournal.ts';
 import UsersDAO from './dao/UsersDAO.ts';
 import { getKnex, migrateKnex } from './utils/db.ts';
-import { importLegacyState } from './utils/legacyState.ts';
 import DocumentSyncService from './services/DocumentSyncService.ts';
 import ProvisioningService from './services/ProvisioningService.ts';
 import RefundService from './services/RefundService.ts';
@@ -32,7 +30,6 @@ export default class Manager {
   private readonly users: UsersDAO;
   private readonly documents: DocumentsDAO;
   private readonly identities: IdentitiesDAO;
-  private readonly cursors: CursorsDAO;
   private readonly documentIndex: DocumentIndexDAO;
   private sync: DocumentSyncService | null = null;
 
@@ -49,7 +46,6 @@ export default class Manager {
     this.users = new UsersDAO(this.remnawave);
     this.documents = new DocumentsDAO(this.sdk, config.contractId);
     this.identities = new IdentitiesDAO(this.sdk);
-    this.cursors = new CursorsDAO(this.knex);
     this.documentIndex = new DocumentIndexDAO(this.knex);
   }
 
@@ -59,7 +55,6 @@ export default class Manager {
 
   async run(): Promise<void> {
     await migrateKnex(this.knex, fileURLToPath(new URL('../migrations', import.meta.url)));
-    await importLegacyState(this.knex, LEGACY_STATE_FILE);
 
     try {
       while (!this.abortController.signal.aborted) {
@@ -86,16 +81,18 @@ export default class Manager {
   }
 
   /**
-   * Rebuild a fresh instance identical to the dead one at time T: replay the chain
-   * from the start up to T, reprovisioning users and the document index. Pre-T
-   * refunds are trusted as already paid (recorded, never re-broadcast). Afterwards
-   * the live manager continues from T; refunds for the outage backlog (T..now) are
-   * held for manual moderation.
+   * Rebuild a fresh instance identical to the dead one at time T: reset the Remnawave
+   * projection, then replay the chain from the start up to T, reprovisioning users and
+   * the ledger. Pre-T refunds are trusted as already paid (recorded, never re-broadcast).
+   * Afterwards the live manager continues from T; refunds for the outage backlog (T..now)
+   * are held for manual moderation.
    */
   async recover(timestampMs: number): Promise<void> {
     await migrateKnex(this.knex, fileURLToPath(new URL('../migrations', import.meta.url)));
     await assertFreshInstance(this.knex);
     try {
+      // Clean slate: incremental replay must not stack on top of an existing projection.
+      await this.users.resetProjection();
       const sync = await this.createSyncService(timestampMs);
       await sync.syncAll(this.abortController.signal, timestampMs);
       const recoveryMomentMs = Date.now();
@@ -145,6 +142,7 @@ export default class Manager {
       this.users,
       squadUuid,
       subscriptionKeys,
+      this.documentIndex,
       now,
       this.config.maxUsers,
       refunds,
@@ -152,7 +150,6 @@ export default class Manager {
     return new DocumentSyncService(
       this.documents,
       provisioning,
-      this.cursors,
       this.documentIndex,
       new Set(Object.keys(PLANS)),
       this.logger,

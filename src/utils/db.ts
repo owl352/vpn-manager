@@ -18,3 +18,13 @@ export function getKnex(): Knex {
 export async function migrateKnex(knex: Knex, migrationsPath: string): Promise<void> {
   await knex.migrate.latest({ directory: migrationsPath });
 }
+
+/** Drop all tables (including migration history) for a clean rebuild, keeping the schema. */
+export async function dropKnex(knex: Knex): Promise<void> {
+  const { rows } = await knex.raw(
+    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'",
+  );
+  for (const { tablename } of rows) {
+    await knex.raw(`DROP TABLE IF EXISTS "public"."${tablename}" CASCADE`);
+  }
+}

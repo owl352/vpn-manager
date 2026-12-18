@@ -6,8 +6,6 @@ export const DEFAULT_REMNAWAVE_URL = 'http://127.0.0.1:3000';
 export const DEFAULT_SQUAD_NAME = 'Default-Squad';
 export const DEFAULT_POLL_INTERVAL_MS = 10_000;
 export const MIN_POLL_INTERVAL_MS = 1000;
-// Legacy JSON state, imported into SQL once on startup.
-export const LEGACY_STATE_FILE = '.data/manager-state.json';
 export const DEFAULT_MAX_USERS = 0;
 
 // Manager runtime
@@ -21,9 +19,6 @@ export const DASH_CREATED_AT_FIELD = '$createdAt';
 export const DASH_SORT_ASC = 'asc';
 
 // Remnawave
-export const METADATA_OWNER_ID = 'dashOwnerId';
-export const METADATA_PLAN = 'dashPlan';
-export const METADATA_DOCUMENTS = 'dashDocuments';
 export const SUBSCRIPTION_DEVICE_LIMIT = 3;
 export const DOCUMENT_MARKER_PREFIX = 'dash-document:';
 export const USERNAME_PREFIX = 'dash_';

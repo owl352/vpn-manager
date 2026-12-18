@@ -1,39 +1,28 @@
 import type { DocumentWASM } from 'pshenmic-dpp';
-import type CursorsDAO from '../dao/CursorsDAO.ts';
 import type DocumentIndexDAO from '../dao/DocumentIndexDAO.ts';
 import type DocumentsDAO from '../dao/DocumentsDAO.ts';
-import type { ProvisioningAction, ProvisioningResult } from '../types.ts';
+import type { ProvisioningResult } from '../types.ts';
 import { getDocumentCreatedAtMs } from '../utils/document.ts';
 import type Logger from '../utils/logger.ts';
 import type ProvisioningService from './ProvisioningService.ts';
 
-// Only purchases that granted service belong in the panel read model.
-const GRANTED_ACTIONS: ReadonlySet<ProvisioningAction> = new Set([
-  'created',
-  'renewed',
-  'duplicate',
-]);
-
 export default class DocumentSyncService {
   private readonly documents: DocumentsDAO;
   private readonly provisioning: ProvisioningService;
-  private readonly cursors: CursorsDAO;
-  private readonly documentIndex: DocumentIndexDAO;
+  private readonly ledger: DocumentIndexDAO;
   private readonly knownTypes: ReadonlySet<string>;
   private readonly logger: Logger;
 
   constructor(
     documents: DocumentsDAO,
     provisioning: ProvisioningService,
-    cursors: CursorsDAO,
-    documentIndex: DocumentIndexDAO,
+    ledger: DocumentIndexDAO,
     knownTypes: ReadonlySet<string>,
     logger: Logger,
   ) {
     this.documents = documents;
     this.provisioning = provisioning;
-    this.cursors = cursors;
-    this.documentIndex = documentIndex;
+    this.ledger = ledger;
     this.knownTypes = knownTypes;
     this.logger = logger;
   }
@@ -65,7 +54,8 @@ export default class DocumentSyncService {
     signal?: AbortSignal,
     stopAtMs: number | null = null,
   ): Promise<void> {
-    let cursor = await this.cursors.get(documentType);
+    // The ledger is the cursor: provisioning records each document as it applies it.
+    let cursor = await this.ledger.lastCursor(documentType);
 
     while (!signal?.aborted) {
       const documents = await this.documents.fetchPage(documentType, cursor);
@@ -82,15 +72,10 @@ export default class DocumentSyncService {
           return;
         }
         const result = await this.provisioning.processDocument(document);
-        if (GRANTED_ACTIONS.has(result.action)) {
-          // Before the cursor advances: a crash in between retries the upsert.
-          await this.documentIndex.add(document);
-        }
         cursor = {
           createdAtMs: getDocumentCreatedAtMs(document),
           documentId: document.id.base58(),
         };
-        await this.cursors.set(documentType, cursor);
         this.logResult(document, result);
       }
 

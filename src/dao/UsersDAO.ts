@@ -1,18 +1,6 @@
-import type {
-  Metadata,
-  RemnawaveClient,
-  User as RemnawaveUser,
-} from 'simple-remnawave-client';
-import type { DocumentWASM } from 'pshenmic-dpp';
-import {
-  METADATA_DOCUMENTS,
-  METADATA_OWNER_ID,
-  METADATA_PLAN,
-  SUBSCRIPTION_DEVICE_LIMIT,
-} from '../constants.ts';
+import type { RemnawaveClient, User as RemnawaveUser } from 'simple-remnawave-client';
+import { SUBSCRIPTION_DEVICE_LIMIT, USERNAME_PREFIX } from '../constants.ts';
 import User from '../models/User.ts';
-import { encodeDocumentMarker, parseDocumentMarker } from '../utils/documentMarker.ts';
-import { getDocumentCreatedAtMs } from '../utils/document.ts';
 
 export default class UsersDAO {
   private readonly client: RemnawaveClient;
@@ -35,7 +23,6 @@ export default class UsersDAO {
     username: string,
     expireAt: Date,
     squadUuid: string | null,
-    document: DocumentWASM,
     shortUuid: string,
   ): Promise<User> {
     const user = await this.client.users.create({
@@ -43,40 +30,39 @@ export default class UsersDAO {
       expireAt,
       shortUuid,
       hwidDeviceLimit: SUBSCRIPTION_DEVICE_LIMIT,
-      description: encodeDocumentMarker(getDocumentCreatedAtMs(document), document.id.base58()),
       ...(squadUuid ? { activeInternalSquads: [squadUuid] } : {}),
     });
     return this.toUser(user);
   }
 
-  async updateExpiry(userId: number, expireAt: Date, document: DocumentWASM): Promise<User> {
+  async updateExpiry(userId: number, expireAt: Date): Promise<User> {
     const user = await this.client.users.update(userId, {
       expireAt,
       hwidDeviceLimit: SUBSCRIPTION_DEVICE_LIMIT,
-      description: encodeDocumentMarker(getDocumentCreatedAtMs(document), document.id.base58()),
     });
     return this.toUser(user);
   }
 
-  async getProcessedDocumentIds(userId: number): Promise<string[]> {
-    const metadata = await this.client.metadata.get(userId);
-    const documents = metadata[METADATA_DOCUMENTS];
-    return Array.isArray(documents)
-      ? documents.filter((value): value is string => typeof value === 'string')
-      : [];
-  }
-
-  async setProcessedDocuments(
-    userId: number,
-    document: DocumentWASM,
-    documentIds: string[],
-  ): Promise<void> {
-    const metadata: Metadata = {
-      [METADATA_OWNER_ID]: document.ownerId.base58(),
-      [METADATA_PLAN]: document.documentTypeName,
-      [METADATA_DOCUMENTS]: documentIds,
-    };
-    await this.client.metadata.patch(userId, metadata);
+  /** Drop the whole dash_ projection so recovery can rebuild it from a clean slate. */
+  async resetProjection(): Promise<void> {
+    const ids: number[] = [];
+    const size = 1000;
+    let start = 0;
+    for (;;) {
+      const { users, total } = await this.client.users.list({ start, size });
+      for (const user of users) {
+        if (user.username.startsWith(USERNAME_PREFIX)) {
+          ids.push(user.id);
+        }
+      }
+      start += users.length;
+      if (users.length === 0 || start >= total) {
+        break;
+      }
+    }
+    for (const id of ids) {
+      await this.client.users.delete(id);
+    }
   }
 
   private toUser(user: RemnawaveUser): User {
@@ -84,7 +70,6 @@ export default class UsersDAO {
       user.id,
       user.username,
       user.expireAt instanceof Date ? user.expireAt : new Date(user.expireAt),
-      parseDocumentMarker(user.description ?? null),
     );
   }
 }

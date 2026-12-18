@@ -41,8 +41,6 @@ export interface Cursor {
   documentId: string;
 }
 
-export type CursorMap = Record<string, Cursor>;
-
 // Contracts
 export interface ContractSchema {
   indices?: Array<{

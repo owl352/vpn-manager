@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type CursorsDAO from '../src/dao/CursorsDAO.ts';
 import type DocumentIndexDAO from '../src/dao/DocumentIndexDAO.ts';
 import type DocumentsDAO from '../src/dao/DocumentsDAO.ts';
 import type { Cursor, ProvisioningResult } from '../src/types.ts';
@@ -10,12 +9,7 @@ import type ProvisioningService from '../src/services/ProvisioningService.ts';
 import { basePlanName } from '../src/utils/contract.ts';
 import type Logger from '../src/utils/logger.ts';
 
-function createDocument(
-  id: string,
-  ownerId: string,
-  documentTypeName: string,
-  createdAtMs: number,
-) {
+function createDocument(id: string, ownerId: string, documentTypeName: string, createdAtMs: number) {
   return {
     id: { base58: () => id },
     ownerId: { base58: () => ownerId },
@@ -28,30 +22,34 @@ function documentId(document: { id: { base58: () => string } }): string {
   return document.id.base58();
 }
 
-class InMemoryCursorsDAO {
-  readonly cursors = new Map<string, Cursor>();
-  saves = 0;
-
-  async get(documentType: string): Promise<Cursor | null> {
-    return this.cursors.get(documentType) ?? null;
-  }
-
-  async set(documentType: string, cursor: Cursor): Promise<void> {
-    this.cursors.set(documentType, { createdAtMs: cursor.createdAtMs, documentId: cursor.documentId });
-    this.saves++;
-  }
-}
-
 class InMemoryDocumentIndex {
-  readonly added: string[] = [];
-  failOnId: string | null = null;
+  readonly rows = new Map<string, { type: string; createdAtMs: number; outcome: string }>();
 
-  async add(document: { id: { base58: () => string } }): Promise<void> {
-    const id = documentId(document);
-    if (id === this.failOnId) {
-      throw new Error(`index write failed for ${id}`);
+  async add(document: ReturnType<typeof createDocument>, outcome: string): Promise<void> {
+    this.rows.set(documentId(document), {
+      type: document.documentTypeName,
+      createdAtMs: Number(document.createdAt),
+      outcome,
+    });
+  }
+
+  async has(id: string): Promise<boolean> {
+    return this.rows.has(id);
+  }
+
+  async lastCursor(documentType: string): Promise<Cursor | null> {
+    let best: Cursor | null = null;
+    for (const [id, row] of this.rows) {
+      if (row.type !== documentType) continue;
+      if (
+        !best ||
+        row.createdAtMs > best.createdAtMs ||
+        (row.createdAtMs === best.createdAtMs && id > best.documentId)
+      ) {
+        best = { createdAtMs: row.createdAtMs, documentId: id };
+      }
     }
-    this.added.push(id);
+    return best;
   }
 }
 
@@ -69,28 +67,21 @@ class InMemoryDocumentSource {
     return this.documents
       .filter((document) => document.documentTypeName === documentType)
       .filter((document) => afterCursor(document, cursor))
-      .slice(0, this.pageSize)
-      .map((document) => document);
+      .slice(0, this.pageSize);
   }
 
   async resolveDocumentTypes(knownTypes: ReadonlySet<string>) {
-    const queryable = [...new Set(this.documents.map((document) => document.documentTypeName))]
+    const queryable = [...new Set(this.documents.map((d) => d.documentTypeName))]
       .filter((type) => knownTypes.has(basePlanName(type)));
     return { queryable, unindexed: [], missing: [] };
   }
 }
 
-function afterCursor(
-  document: ReturnType<typeof createDocument>,
-  cursor: Cursor | null,
-): boolean {
-  if (!cursor) {
-    return true;
-  }
+function afterCursor(document: ReturnType<typeof createDocument>, cursor: Cursor | null): boolean {
+  if (!cursor) return true;
   return (
     Number(document.createdAt) > cursor.createdAtMs ||
-    (Number(document.createdAt) === cursor.createdAtMs &&
-      documentId(document) > cursor.documentId)
+    (Number(document.createdAt) === cursor.createdAtMs && documentId(document) > cursor.documentId)
   );
 }
 
@@ -98,6 +89,11 @@ class RecordingProcessor {
   readonly processedIds: string[] = [];
   failOnId: string | null = null;
   actionById: Record<string, ProvisioningResult['action']> = {};
+  private readonly ledger: InMemoryDocumentIndex;
+
+  constructor(ledger: InMemoryDocumentIndex) {
+    this.ledger = ledger;
+  }
 
   async processDocument(document: ReturnType<typeof createDocument>): Promise<ProvisioningResult> {
     const id = documentId(document);
@@ -105,54 +101,47 @@ class RecordingProcessor {
       throw new Error(`Failed to process ${id}`);
     }
     this.processedIds.push(id);
-    return {
-      action: this.actionById[id] ?? 'created',
-      user: new User(1, `dash_${document.ownerId.base58()}`, new Date(), {
-        createdAtMs: Number(document.createdAt),
-        documentId: id,
-      }),
-    };
+    const action = this.actionById[id] ?? 'created';
+    await this.ledger.add(document, action);
+    return { action, user: new User(1, `dash_${document.ownerId.base58()}`, new Date()) };
   }
 }
 
 function createLogger() {
   const errors: string[] = [];
   return {
-    logger: {
-      info(): void {},
-      error(message: string): void {
-        errors.push(message);
-      },
-    } as unknown as Logger,
+    logger: { info(): void {}, error(message: string): void { errors.push(message); } } as unknown as Logger,
     errors,
   };
 }
 
-const DOCUMENTS: ReturnType<typeof createDocument>[] = [
+function createSync(documents: ReturnType<typeof createDocument>[], knownTypes: string[]) {
+  const source = new InMemoryDocumentSource(documents);
+  const ledger = new InMemoryDocumentIndex();
+  const processor = new RecordingProcessor(ledger);
+  const { logger, errors } = createLogger();
+  const sync = new DocumentSyncService(
+    source as unknown as DocumentsDAO,
+    processor as unknown as ProvisioningService,
+    ledger as unknown as DocumentIndexDAO,
+    new Set(knownTypes),
+    logger,
+  );
+  return { sync, source, ledger, processor, errors };
+}
+
+const DOCUMENTS = [
   createDocument('a', 'owner1', 'month1', 100),
   createDocument('b', 'owner2', 'month1', 100),
   createDocument('c', 'owner3', 'month1', 200),
 ];
 
-test('syncs only pages after the saved cursor and remembers progress', async () => {
-  const source = new InMemoryDocumentSource(DOCUMENTS);
-  const processor = new RecordingProcessor();
-  const cursors = new InMemoryCursorsDAO();
-  const index = new InMemoryDocumentIndex();
-  const { logger } = createLogger();
-  const sync = new DocumentSyncService(
-    source as unknown as DocumentsDAO,
-    processor as unknown as ProvisioningService,
-    cursors as unknown as CursorsDAO,
-    index as unknown as DocumentIndexDAO,
-    new Set(['month1']),
-    logger,
-  );
+test('syncs only pages after the ledger cursor and remembers progress', async () => {
+  const { sync, source, processor, ledger } = createSync(DOCUMENTS, ['month1']);
 
   await sync.syncAll();
   assert.deepEqual(processor.processedIds, ['a', 'b', 'c']);
-  assert.deepEqual(cursors.cursors.get('month1'), { createdAtMs: 200, documentId: 'c' });
-  assert.equal(cursors.saves, 3);
+  assert.deepEqual(await ledger.lastCursor('month1'), { createdAtMs: 200, documentId: 'c' });
 
   await sync.syncAll();
   assert.deepEqual(processor.processedIds, ['a', 'b', 'c']);
@@ -160,178 +149,81 @@ test('syncs only pages after the saved cursor and remembers progress', async () 
 });
 
 test('keeps cursor before a failed document so the next poll retries it', async () => {
-  const source = new InMemoryDocumentSource(DOCUMENTS);
-  const processor = new RecordingProcessor();
+  const { sync, processor, ledger, errors } = createSync(DOCUMENTS, ['month1']);
   processor.failOnId = 'b';
-  const cursors = new InMemoryCursorsDAO();
-  const index = new InMemoryDocumentIndex();
-  const { logger, errors } = createLogger();
-  const sync = new DocumentSyncService(
-    source as unknown as DocumentsDAO,
-    processor as unknown as ProvisioningService,
-    cursors as unknown as CursorsDAO,
-    index as unknown as DocumentIndexDAO,
-    new Set(['month1']),
-    logger,
-  );
 
   await sync.syncAll();
   assert.deepEqual(processor.processedIds, ['a']);
-  assert.deepEqual(cursors.cursors.get('month1'), { createdAtMs: 100, documentId: 'a' });
+  assert.deepEqual(await ledger.lastCursor('month1'), { createdAtMs: 100, documentId: 'a' });
   assert.equal(errors.length, 1);
 
   processor.failOnId = null;
   await sync.syncAll();
   assert.deepEqual(processor.processedIds, ['a', 'b', 'c']);
-  assert.deepEqual(cursors.cursors.get('month1'), { createdAtMs: 200, documentId: 'c' });
+  assert.deepEqual(await ledger.lastCursor('month1'), { createdAtMs: 200, documentId: 'c' });
 });
 
 test('a failing document type does not block other types', async () => {
-  const documents: ReturnType<typeof createDocument>[] = [
+  const documents = [
     createDocument('a', 'owner1', 'month1', 100),
     createDocument('b', 'owner2', 'month2', 100),
   ];
-  const source = new InMemoryDocumentSource(documents);
-  const processor = new RecordingProcessor();
+  const { sync, processor, ledger } = createSync(documents, ['month1', 'month2']);
   processor.failOnId = 'a';
-  const cursors = new InMemoryCursorsDAO();
-  const index = new InMemoryDocumentIndex();
-  const { logger } = createLogger();
-  const sync = new DocumentSyncService(
-    source as unknown as DocumentsDAO,
-    processor as unknown as ProvisioningService,
-    cursors as unknown as CursorsDAO,
-    index as unknown as DocumentIndexDAO,
-    new Set(['month1', 'month2']),
-    logger,
-  );
 
   await sync.syncAll();
   assert.deepEqual(processor.processedIds, ['b']);
-  assert.equal(cursors.cursors.get('month1'), undefined);
-  assert.deepEqual(cursors.cursors.get('month2'), { createdAtMs: 100, documentId: 'b' });
+  assert.equal(await ledger.lastCursor('month1'), null);
+  assert.deepEqual(await ledger.lastCursor('month2'), { createdAtMs: 100, documentId: 'b' });
 });
 
 test('picks up new price versions on the next cycle without a restart', async () => {
-  const source = new InMemoryDocumentSource([createDocument('a', 'owner1', 'month1', 100)]);
-  const processor = new RecordingProcessor();
-  const cursors = new InMemoryCursorsDAO();
-  const index = new InMemoryDocumentIndex();
-  const { logger } = createLogger();
-  const sync = new DocumentSyncService(
-    source as unknown as DocumentsDAO,
-    processor as unknown as ProvisioningService,
-    cursors as unknown as CursorsDAO,
-    index as unknown as DocumentIndexDAO,
-    new Set(['month1']),
-    logger,
+  const { sync, source, processor, ledger } = createSync(
+    [createDocument('a', 'owner1', 'month1', 100)],
+    ['month1'],
   );
 
   await sync.syncAll();
   assert.deepEqual(processor.processedIds, ['a']);
 
-  // Contract update added month1_v2; a document lands under the new price.
   source.documents.push(createDocument('d', 'owner1', 'month1_v2', 300));
   await sync.syncAll();
   assert.deepEqual(processor.processedIds, ['a', 'd']);
-  assert.deepEqual(cursors.cursors.get('month1_v2'), { createdAtMs: 300, documentId: 'd' });
+  assert.deepEqual(await ledger.lastCursor('month1_v2'), { createdAtMs: 300, documentId: 'd' });
 });
 
 test('a failing type resolution does not throw out of syncAll', async () => {
-  const source = new InMemoryDocumentSource(DOCUMENTS);
+  const { sync, source, processor, errors } = createSync(DOCUMENTS, ['month1']);
   (source as { resolveDocumentTypes?: unknown }).resolveDocumentTypes = async () => {
     throw new Error('network down');
   };
-  const processor = new RecordingProcessor();
-  const cursors = new InMemoryCursorsDAO();
-  const index = new InMemoryDocumentIndex();
-  const { logger, errors } = createLogger();
-  const sync = new DocumentSyncService(
-    source as unknown as DocumentsDAO,
-    processor as unknown as ProvisioningService,
-    cursors as unknown as CursorsDAO,
-    index as unknown as DocumentIndexDAO,
-    new Set(['month1']),
-    logger,
-  );
 
   await sync.syncAll();
   assert.deepEqual(processor.processedIds, []);
   assert.equal(errors.length, 1);
 });
 
-test('indexes only documents that granted service', async () => {
-  const documents: ReturnType<typeof createDocument>[] = [
+test('records every outcome in the ledger, not just granted purchases', async () => {
+  const documents = [
     createDocument('a', 'owner1', 'month1', 100),
     createDocument('b', 'owner2', 'month1', 200),
     createDocument('c', 'owner3', 'month1', 300),
-    createDocument('d', 'owner4', 'month1', 400),
   ];
-  const source = new InMemoryDocumentSource(documents);
-  const processor = new RecordingProcessor();
-  processor.actionById = { b: 'duplicate', c: 'invalid', d: 'refunded' };
-  const cursors = new InMemoryCursorsDAO();
-  const index = new InMemoryDocumentIndex();
-  const { logger } = createLogger();
-  const sync = new DocumentSyncService(
-    source as unknown as DocumentsDAO,
-    processor as unknown as ProvisioningService,
-    cursors as unknown as CursorsDAO,
-    index as unknown as DocumentIndexDAO,
-    new Set(['month1']),
-    logger,
-  );
+  const { sync, processor, ledger } = createSync(documents, ['month1']);
+  processor.actionById = { b: 'invalid', c: 'refunded' };
 
   await sync.syncAll();
-  assert.deepEqual(index.added, ['a', 'b']);
-});
-
-test('a failed index write keeps the cursor before the document', async () => {
-  const source = new InMemoryDocumentSource(DOCUMENTS);
-  const processor = new RecordingProcessor();
-  const cursors = new InMemoryCursorsDAO();
-  const index = new InMemoryDocumentIndex();
-  index.failOnId = 'a';
-  const { logger, errors } = createLogger();
-  const sync = new DocumentSyncService(
-    source as unknown as DocumentsDAO,
-    processor as unknown as ProvisioningService,
-    cursors as unknown as CursorsDAO,
-    index as unknown as DocumentIndexDAO,
-    new Set(['month1']),
-    logger,
-  );
-
-  await sync.syncAll();
-  assert.deepEqual(processor.processedIds, ['a']);
-  assert.equal(cursors.cursors.get('month1'), undefined);
-  assert.deepEqual(index.added, []);
-  assert.equal(errors.length, 1);
-
-  index.failOnId = null;
-  await sync.syncAll();
-  assert.deepEqual(processor.processedIds, ['a', 'a', 'b', 'c']);
-  assert.deepEqual(index.added, ['a', 'b', 'c']);
-  assert.deepEqual(cursors.cursors.get('month1'), { createdAtMs: 200, documentId: 'c' });
+  assert.equal(await ledger.has('a'), true);
+  assert.equal(await ledger.has('b'), true);
+  assert.equal(await ledger.has('c'), true);
+  assert.equal(ledger.rows.get('b')?.outcome, 'invalid');
+  assert.equal(ledger.rows.get('c')?.outcome, 'refunded');
 });
 
 test('bounded replay stops at the recovery point and leaves the cursor there', async () => {
-  const source = new InMemoryDocumentSource(DOCUMENTS);
-  const processor = new RecordingProcessor();
-  const cursors = new InMemoryCursorsDAO();
-  const index = new InMemoryDocumentIndex();
-  const { logger } = createLogger();
-  const sync = new DocumentSyncService(
-    source as unknown as DocumentsDAO,
-    processor as unknown as ProvisioningService,
-    cursors as unknown as CursorsDAO,
-    index as unknown as DocumentIndexDAO,
-    new Set(['month1']),
-    logger,
-  );
+  const { sync, processor, ledger } = createSync(DOCUMENTS, ['month1']);
 
   await sync.syncAll(undefined, 150);
   assert.deepEqual(processor.processedIds, ['a', 'b']);
-  assert.deepEqual(cursors.cursors.get('month1'), { createdAtMs: 100, documentId: 'b' });
-  assert.deepEqual(index.added, ['a', 'b']);
+  assert.deepEqual(await ledger.lastCursor('month1'), { createdAtMs: 100, documentId: 'b' });
 });

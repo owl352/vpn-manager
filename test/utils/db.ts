@@ -12,7 +12,6 @@ export async function setupTestDb(): Promise<Knex> {
   }
   const knex = getKnex();
   await migrateKnex(knex, migrationsPath);
-  await knex('cursors').del();
   await knex('refunds').del();
   await knex('documents').del();
   await knex('recovery').del();

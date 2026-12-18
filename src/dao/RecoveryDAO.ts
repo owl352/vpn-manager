@@ -2,10 +2,10 @@ import type { Knex } from 'knex';
 
 /** Recovery must not run on top of a live instance: replaying would reprocess history. */
 export async function assertFreshInstance(knex: Knex): Promise<void> {
-  const row = await knex('cursors').first();
+  const row = await knex('documents').first();
   if (row) {
     throw new Error(
-      'cursors table is not empty: recovery expects a fresh database, not an existing instance',
+      'documents ledger is not empty: recovery expects a fresh database, not an existing instance',
     );
   }
 }

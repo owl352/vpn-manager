@@ -14,6 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "test:integration": "POSTGRES_DB=manager_test node --test --test-concurrency=1 test/integration/*.test.ts",
+    "db:migrate": "POSTGRES_DB=manager_test node src/db.ts migrate",
+    "db:drop": "POSTGRES_DB=manager_test node src/db.ts drop",
     "deploy:contract": "node src/contracts/deploy.ts",
     "update:contract": "node src/contracts/update.ts",
     "reprice": "node src/contracts/reprice.ts",
