@@ -9,10 +9,12 @@ import DocumentsDAO from './dao/DocumentsDAO.ts';
 import IdentitiesDAO from './dao/IdentitiesDAO.ts';
 import RecoveryDAO, { assertFreshInstance } from './dao/RecoveryDAO.ts';
 import RefundJournal from './dao/RefundJournal.ts';
+import RefundTransfersDAO from './dao/RefundTransfersDAO.ts';
 import UsersDAO from './dao/UsersDAO.ts';
 import { getKnex, migrateKnex } from './utils/db.ts';
 import DocumentSyncService from './services/DocumentSyncService.ts';
 import ProvisioningService from './services/ProvisioningService.ts';
+import RefundDetector from './services/RefundDetector.ts';
 import RefundService from './services/RefundService.ts';
 import SubscriptionKeyService from './services/SubscriptionKeyService.ts';
 import Logger from './utils/logger.ts';
@@ -153,6 +155,14 @@ export default class Manager {
       this.documentIndex,
       new Set(Object.keys(PLANS)),
       this.logger,
+      new RefundDetector(
+        this.sdk,
+        ownerId,
+        this.documents,
+        this.documentIndex,
+        new RefundTransfersDAO(this.knex),
+        this.logger,
+      ),
     );
   }
 

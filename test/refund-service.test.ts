@@ -326,14 +326,14 @@ test('approveReview rejects a document that is not held', async () => {
   await assert.rejects(() => service.approveReview('missing'), /No refund held/);
 });
 
-test('trusts pre-T refunds as already paid without broadcasting', async () => {
+test('holds pre-T refunds for verification without broadcasting', async () => {
   const { service, journal, broadcasts } = createModerationService(null, 100_000_000n, 2_000);
 
   const amount = await service.refund(backlogDocument);
 
   assert.equal(amount, 0n);
   assert.equal(broadcasts(), 0);
-  assert.equal(await journal.get('backlog1'), 'done');
+  assert.equal(await journal.get('backlog1'), 'review');
 });
 
 test('trust cutoff takes precedence over moderation', async () => {
@@ -342,8 +342,8 @@ test('trust cutoff takes precedence over moderation', async () => {
   await service.refund(backlogDocument);
 
   assert.equal(broadcasts(), 0);
-  assert.equal(await journal.get('backlog1'), 'done');
-  assert.equal(await journal.getReview('backlog1'), null);
+  assert.equal(await journal.get('backlog1'), 'review');
+  assert.ok(await journal.getReview('backlog1'));
 });
 
 test('auto-refunds documents created after the trust cutoff', async () => {

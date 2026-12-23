@@ -38,6 +38,11 @@ export default class DocumentIndexDAO {
     return row !== undefined;
   }
 
+  async idOf(documentId: string): Promise<number | null> {
+    const row = await this.knex('documents').where({ document_id: documentId }).first('id');
+    return row ? Number(row.id) : null;
+  }
+
   async lastCursor(documentType: string): Promise<Cursor | null> {
     const row = await this.knex<DocumentRow>('documents')
       .where({ document_type: documentType })

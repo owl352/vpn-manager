@@ -5,6 +5,7 @@ import type { ProvisioningResult } from '../types.ts';
 import { getDocumentCreatedAtMs } from '../utils/document.ts';
 import type Logger from '../utils/logger.ts';
 import type ProvisioningService from './ProvisioningService.ts';
+import type RefundDetector from './RefundDetector.ts';
 
 export default class DocumentSyncService {
   private readonly documents: DocumentsDAO;
@@ -12,6 +13,7 @@ export default class DocumentSyncService {
   private readonly ledger: DocumentIndexDAO;
   private readonly knownTypes: ReadonlySet<string>;
   private readonly logger: Logger;
+  private readonly refundDetector: RefundDetector | null;
 
   constructor(
     documents: DocumentsDAO,
@@ -19,12 +21,14 @@ export default class DocumentSyncService {
     ledger: DocumentIndexDAO,
     knownTypes: ReadonlySet<string>,
     logger: Logger,
+    refundDetector: RefundDetector | null = null,
   ) {
     this.documents = documents;
     this.provisioning = provisioning;
     this.ledger = ledger;
     this.knownTypes = knownTypes;
     this.logger = logger;
+    this.refundDetector = refundDetector;
   }
 
   async syncAll(signal?: AbortSignal, stopAtMs: number | null = null): Promise<void> {
@@ -72,6 +76,9 @@ export default class DocumentSyncService {
           return;
         }
         const result = await this.provisioning.processDocument(document);
+        if (result.action === 'invalid' || result.action === 'refunded') {
+          await this.refundDetector?.detect(document);
+        }
         cursor = {
           createdAtMs: getDocumentCreatedAtMs(document),
           documentId: document.id.base58(),

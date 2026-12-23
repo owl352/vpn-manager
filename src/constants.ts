@@ -28,6 +28,8 @@ export const USERNAME_HASH_LENGTH = 24;
 export const REFUND_TRANSFER_FEE_CREDITS = 2_930_940n;
 // Drive rejects credit transfers below this amount.
 export const MIN_CREDIT_TRANSFER_CREDITS = 100_000n;
+// How long after a document's creation its refund transfer may land.
+export const REFUND_SCAN_WINDOW_MS = 60 * 60_000;
 
 // Subscription plans: document type -> duration in days
 export const PLANS: Readonly<Record<string, number>> = {

@@ -115,7 +115,11 @@ function createLogger() {
   };
 }
 
-function createSync(documents: ReturnType<typeof createDocument>[], knownTypes: string[]) {
+function createSync(
+  documents: ReturnType<typeof createDocument>[],
+  knownTypes: string[],
+  detector: { detect(document: ReturnType<typeof createDocument>): Promise<void> } | null = null,
+) {
   const source = new InMemoryDocumentSource(documents);
   const ledger = new InMemoryDocumentIndex();
   const processor = new RecordingProcessor(ledger);
@@ -126,6 +130,7 @@ function createSync(documents: ReturnType<typeof createDocument>[], knownTypes: 
     ledger as unknown as DocumentIndexDAO,
     new Set(knownTypes),
     logger,
+    detector as never,
   );
   return { sync, source, ledger, processor, errors };
 }
@@ -226,4 +231,15 @@ test('bounded replay stops at the recovery point and leaves the cursor there', a
   await sync.syncAll(undefined, 150);
   assert.deepEqual(processor.processedIds, ['a', 'b']);
   assert.deepEqual(await ledger.lastCursor('month1'), { createdAtMs: 100, documentId: 'b' });
+});
+
+test('detects refunds for invalid and refunded documents only', async () => {
+  const detected: string[] = [];
+  const detector = { detect: async (d: { id: { base58: () => string } }) => { detected.push(d.id.base58()); } };
+  const { sync, processor } = createSync(DOCUMENTS, ['month1'], detector);
+  processor.actionById = { b: 'invalid', c: 'refunded' };
+
+  await sync.syncAll();
+
+  assert.deepEqual(detected, ['b', 'c']);
 });

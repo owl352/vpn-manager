@@ -8,8 +8,9 @@ import { createManager } from './manager.ts';
  * Recovery for a manager instance whose state is gone for good (not a restart on
  * top of an existing one). Given the point T up to which the old instance worked,
  * replay the chain from the start to T, rebuilding users, the document index and
- * cursors so the fresh instance matches the dead one at T. Pre-T refunds are
- * trusted as already paid; the outage backlog (T..now) is held for manual moderation.
+ * cursors so the fresh instance matches the dead one at T. Pre-T refunds are held
+ * for verification (npm run refunds -- check confirms the ones paid on-chain); the
+ * outage backlog (T..now) is held for manual moderation.
  *
  * T is taken from RECOVERY_END (epoch ms or ISO 8601); if unset, it is prompted.
  * Run: RECOVERY_END=2026-12-17T00:00:00Z npm run recover [--yes]
@@ -45,15 +46,15 @@ async function main(): Promise<void> {
   console.log(`Recovery: replay the chain up to ${new Date(timestampMs).toISOString()} (${timestampMs}).`);
   console.log('Rebuilds users, the document index and cursors to match the dead instance at that point.');
   console.log(
-    'Pre-T refunds are trusted as already paid; refunds for documents created after T up to now ' +
-      'require manual moderation (npm run refunds -- list).',
+    'Pre-T refunds are held for verification (npm run refunds -- check); refunds for documents created ' +
+      'after T up to now require manual moderation (npm run refunds -- list).',
   );
   if (!yes && !(await confirm({ message: 'Run recovery on the fresh database?', default: false }))) {
     console.log('Aborted.');
     return;
   }
   await manager.recover(timestampMs);
-  console.log('Recovery complete. Start the manager (npm start) to continue live.');
+  console.log('Recovery complete. Run npm run refunds -- check, then start the manager (npm start) to continue live.');
 }
 
 const entryFile = process.argv[1];

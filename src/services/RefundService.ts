@@ -111,11 +111,12 @@ export default class RefundService {
 
     if (this.trustCutoffMs !== null || this.moderationCutoffMs !== null) {
       const createdAtMs = getDocumentCreatedAtMs(document);
-      // Recovery replay: the dead instance already paid these; record without transferring.
+      // Recovery replay: hold pre-T refunds for the DB-backed check (refunds -- check);
+      // never blind-trust them as paid.
       if (this.trustCutoffMs !== null && createdAtMs <= this.trustCutoffMs) {
-        await this.journal?.markDone(documentId);
+        await this.journal?.markReview(documentId, document.ownerId.base58(), amount);
         this.logger.info(
-          `refund trusted as already paid document=${documentId} owner=${document.ownerId.base58()} ` +
+          `refund held for verification document=${documentId} owner=${document.ownerId.base58()} ` +
             `amount=${amount} credits`,
         );
         return 0n;
